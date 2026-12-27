@@ -15,9 +15,9 @@ pub enum Nature {
     Key,
     /// Change a working rule.
     Rule,
-    /// Answer someone else's request.
+    /// Answer someone else's request. In this version, for people only: any other actor is refused, whatever its grants.
     Decide,
-    /// Change a grant or a protection, create or replace a key.
+    /// Change a grant or a protection, create or replace a key. In this version, for people only, like `Decide`.
     Govern,
 }
 
@@ -81,6 +81,7 @@ pub struct Action {
     pub input: fn() -> Value,
     pub output: fn() -> Value,
     pub effect: Effect,
+    /// An action that only reads may carry nothing but `Key`.
     pub natures: &'static [Nature],
     /// Goes up when the meaning or the effect changes. What grants look at is the fingerprint, which an author cannot forget.
     pub version: u32,

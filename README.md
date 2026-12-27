@@ -18,6 +18,9 @@ Write each action once, and judge everyone against the same table.
 Nothing written means `no`. A `no` always wins. When an agent acts for a person, both are judged and the strictest answer wins. An action that is
 new, or has changed since the grant was set, comes back as `ask` for an agent, unless a person has switched that caution off.
 
+Two natures are for people only in this version: `decide` (answering someone else's request) and `govern` (changing a grant or a protection, creating
+or replacing a key). An agent or a service is refused, even when a grant names the action.
+
 ## Example
 
 One action, one grant, a person and an agent. Run it with `cargo run --example shopping_list`.
@@ -42,12 +45,12 @@ static ADD: Action = Action {
     version: 1,
 };
 
-fn main() -> Result<(), String> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let registry = Registry::new([&ADD])?;
     let add = registry.find("item.add").ok_or("unknown action")?;
     let home = Place { project: Some("home".into()), ..Place::default() };
-    let member = Actor::new(Kind::Person, "member", &["household"], home.clone());
-    let helper = Actor::new(Kind::Agent, "helper", &["household"], home.clone());
+    let member = Actor::new(Kind::Person, "member", &["household"], home.clone())?;
+    let helper = Actor::new(Kind::Agent, "helper", &["household"], home.clone())?;
     let for_member = OnBehalf::people(vec![member.clone()]).ok_or("not a person")?;
     // One grant, for both hands. `seen` stays empty: nobody has reviewed this action for agents yet.
     let (to, what) = (Holder::Role("household".into()), What::parse("item.*").ok_or("bad grant")?);

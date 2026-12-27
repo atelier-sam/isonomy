@@ -5,8 +5,8 @@ use std::fmt::Write as _;
 
 use serde_json::{Map, Value, json};
 
-use crate::action::{Action, Effect, Undo};
-use crate::grant::{Actor, Circumstances, Decision, Grant, OnBehalf, Place, decide};
+use crate::action::{Action, Effect, Nature, Undo};
+use crate::grant::{Actor, Circumstances, Decision, Grant, HeldBy, OnBehalf, Place, decide};
 
 /// An action of the registry, with what is computed once.
 #[derive(Debug)]
@@ -68,7 +68,8 @@ fn valid_name(id: &str) -> bool {
 
 impl Registry {
     /// # Errors
-    /// Two actions with the same name, a malformed name, an empty sentence, a shape that is not one, an "undo" that does not exist.
+    /// Two actions with the same name, a malformed name, an empty sentence, a shape that is not one, a reading that claims to do more than use a
+    /// key, an "undo" that does not exist.
     pub fn new(actions: impl IntoIterator<Item = &'static Action>) -> Result<Self, String> {
         let (mut all, mut by_name) = (Vec::new(), HashMap::new());
         for action in actions {
@@ -82,6 +83,12 @@ impl Registry {
             }
             if action.says.is_empty() || action.says.iter().any(|(language, sentence)| language.is_empty() || sentence.is_empty()) {
                 return Err(format!("action \"{}\": has no sentence", action.id));
+            }
+            // Such an action would open to whoever may read everything.
+            if matches!(action.effect, Effect::Read)
+                && let Some(n) = action.natures.iter().find(|n| **n != Nature::Key)
+            {
+                return Err(format!("action \"{}\": it only reads, so it cannot be \"{}\"", action.id, n.word()));
             }
             let (input, output) = ((action.input)(), (action.output)());
             if input["type"] != "object" || !output.is_object() {
@@ -112,7 +119,7 @@ impl Registry {
     /// What this actor may do where it works, refusals included: this is what both the screen and the agent read.
     #[must_use]
     pub fn allowed(&self, actor: &Actor, behalf: &OnBehalf, grants: &[Grant], c: &Circumstances) -> Vec<Allowed<'_>> {
-        let its_own = Place { held_by: Some(actor.identity().to_owned()), ..actor.place().clone() };
+        let its_own = Place { held_by: Some(HeldBy::Key(actor.key())), ..actor.place().clone() };
         let someone_elses = Place { held_by: None, ..its_own.clone() };
         let one = |declared| {
             let decision = decide(actor, behalf, declared, &its_own, grants, c);

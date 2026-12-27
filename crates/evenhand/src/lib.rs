@@ -12,7 +12,9 @@ mod registry;
 mod schema;
 
 pub use action::{Action, Effect, Nature, Target, Undo};
-pub use grant::{Actor, Answer, Caution, Circumstances, Decision, Grant, Holder, Kind, OnBehalf, Place, Reason, What, Where, decide};
+pub use grant::{
+    Actor, Answer, BadName, Caution, Circumstances, Decision, Grant, HeldBy, Holder, Kind, OnBehalf, Place, Reason, What, Where, decide,
+};
 pub use profiles::{EVERYTHING, Profile, ProfileLine, READ_ONLY};
 pub use registry::{Allowed, Declared, Registry};
 pub use schema::{OrNull, input_schema, output_schema, restrict};

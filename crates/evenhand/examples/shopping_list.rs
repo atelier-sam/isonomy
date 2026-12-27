@@ -17,12 +17,12 @@ static ADD: Action = Action {
     version: 1,
 };
 
-fn main() -> Result<(), String> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let registry = Registry::new([&ADD])?;
     let add = registry.find("item.add").ok_or("unknown action")?;
     let home = Place { project: Some("home".into()), ..Place::default() };
-    let member = Actor::new(Kind::Person, "member", &["household"], home.clone());
-    let helper = Actor::new(Kind::Agent, "helper", &["household"], home.clone());
+    let member = Actor::new(Kind::Person, "member", &["household"], home.clone())?;
+    let helper = Actor::new(Kind::Agent, "helper", &["household"], home.clone())?;
     let for_member = OnBehalf::people(vec![member.clone()]).ok_or("not a person")?;
     // One grant, for both hands. `seen` stays empty: nobody has reviewed this action for agents yet.
     let (to, what) = (Holder::Role("household".into()), What::parse("item.*").ok_or("bad grant")?);

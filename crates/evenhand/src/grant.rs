@@ -29,8 +29,50 @@ pub struct Place {
     pub org: Option<String>,
     pub team: Option<String>,
     pub project: Option<String>,
-    /// The identity of whoever holds the thing aimed at.
-    pub held_by: Option<String>,
+    /// Who holds the thing aimed at.
+    pub held_by: Option<HeldBy>,
+}
+
+/// A host that knows the key gives it; a host that knows only the name can only make answers stricter: "only its own" opens by the whole key,
+/// and holds back by the name alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HeldBy {
+    /// `Actor::key`.
+    Key(String),
+    Name(String),
+}
+
+impl HeldBy {
+    fn name(&self) -> &str {
+        match self {
+            Self::Key(key) => key.rsplit(['/', ':']).next().unwrap_or(key),
+            Self::Name(name) => name,
+        }
+    }
+}
+
+/// Why no actor was built: its name would let it pass for another one, in the table of grants or on a screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BadName {
+    Identity,
+    Project,
+}
+
+impl std::fmt::Display for BadName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let which = match self {
+            Self::Identity => "identity",
+            Self::Project => "project",
+        };
+        write!(f, "the {which} is empty, or holds \"/\", \":\", a control character, or a space at either end")
+    }
+}
+
+impl std::error::Error for BadName {}
+
+/// `:` and `/` separate the parts of a key: a name holding one could spell someone else's key.
+fn sound_name(name: &str) -> bool {
+    !name.is_empty() && name.trim() == name && !name.chars().any(|c| matches!(c, '/' | ':') || c.is_control())
 }
 
 /// It does NOT deserialize, and its fields cannot be set from outside: only an entry gate builds one, from a session or a certificate.
@@ -43,9 +85,16 @@ pub struct Actor {
 }
 
 impl Actor {
-    #[must_use]
-    pub fn new(kind: Kind, identity: &str, roles: &[&str], place: Place) -> Self {
-        Self { kind, identity: identity.to_owned(), roles: roles.iter().map(|&r| r.to_owned()).collect(), place }
+    /// # Errors
+    /// The identity or the project cannot be part of a key. A bad name is refused, never repaired: a repaired one could be someone else's.
+    pub fn new(kind: Kind, identity: &str, roles: &[&str], place: Place) -> Result<Self, BadName> {
+        if !sound_name(identity) {
+            return Err(BadName::Identity);
+        }
+        if !place.project.as_deref().is_none_or(sound_name) {
+            return Err(BadName::Project);
+        }
+        Ok(Self { kind, identity: identity.to_owned(), roles: roles.iter().map(|&r| r.to_owned()).collect(), place })
     }
 
     #[must_use]
@@ -70,7 +119,7 @@ impl Actor {
     }
 
     /// The name under which its grants and keys are filed: an agent and a person with the same name, or the same name in two projects, are never
-    /// confused. Neither `:` nor `/` may appear in an identity; nothing here checks it, so the entry gate must.
+    /// confused: `Actor::new` refuses the names that would allow it.
     #[must_use]
     pub fn key(&self) -> String {
         match &self.place.project {
@@ -211,6 +260,7 @@ impl What {
         if verb == "*" { Some(Self::Family(object.to_owned())) } else { word(verb).then(|| Self::One(text.to_owned())) }
     }
 
+    /// By the current name of the action. An exact name also covers it under its former names.
     #[must_use]
     pub fn covers(&self, d: &Declared) -> bool {
         match self {
@@ -219,6 +269,12 @@ impl What {
             Self::Family(object) => d.action.id.split_once('.').is_some_and(|(o, _)| o == object),
             Self::One(id) => d.action.id == id || d.action.alias.contains(&id.as_str()),
         }
+    }
+
+    /// A family the action has left: only one of its former names is still in it.
+    fn used_to_cover(&self, d: &Declared) -> bool {
+        let Self::Family(object) = self else { return false };
+        !self.covers(d) && d.action.alias.iter().any(|name| name.split_once('.').is_some_and(|(o, _)| o == object))
     }
 
     const fn precision(&self) -> u8 {
@@ -334,8 +390,21 @@ impl Grant {
     }
 
     fn applies_to(&self, actor: &Actor, d: &Declared, p: &Place) -> bool {
-        let held = !self.own_only || p.held_by.as_deref() == Some(actor.identity());
-        held && self.belongs_to(actor) && self.what.covers(d) && self.at.contains(p, actor)
+        let holds_back = self.answer != Answer::Do;
+        let covered = self.what.covers(d) || (holds_back && self.what.used_to_cover(d));
+        let same_name = p.held_by.as_ref().is_some_and(|h| h.name() == actor.identity());
+        let held = self.is_its_own(actor, p) || (same_name && (holds_back || !self.has_seen(d)));
+        held && covered && self.belongs_to(actor) && self.at.contains(p, actor)
+    }
+
+    fn is_its_own(&self, actor: &Actor, p: &Place) -> bool {
+        !self.own_only || matches!(&p.held_by, Some(HeldBy::Key(key)) if *key == actor.key())
+    }
+
+    /// By the current name and the whole key. A grant that applies without this follows a former name, or a holder known by name only: it holds
+    /// back and opens nothing.
+    fn opens(&self, actor: &Actor, d: &Declared, p: &Place) -> bool {
+        self.what.covers(d) && self.is_its_own(actor, p)
     }
 
     /// One rank per axis. "Only its own" narrows the place without comparing to other places: so it has a rank of its own.
@@ -433,13 +502,16 @@ fn for_one(actor: &Actor, alone: bool, d: &Declared, p: &Place, grants: &[Grant]
     // Answering a request and changing a grant are given by name: "everything" does not contain them.
     let by_name_only = d.action.natures.iter().any(|n| matches!(n, Nature::Decide | Nature::Govern));
     let too_broad = |g: &Grant| (alone && g.what.names_nothing()) || (by_name_only && !g.what.names_one_action());
+    let only_holds_back = |g: &Grant| !g.opens(actor, d, p);
     // A grant set on everything opens nothing to an actor working by itself, but it does hold it back: setting it aside when it says `ask` too
     // would let an agent dodge the request by claiming a routine. Holding back is not opening: on its own, it gives nothing.
     let counting: Vec<&Grant> = own.into_iter().filter(|g| !(too_broad(g) && g.answer == Answer::Do)).collect();
-    if counting.iter().all(|g| too_broad(g)) {
+    if counting.iter().all(|g| too_broad(g) || only_holds_back(g)) {
         return Decision::No(Reason::NothingWritten);
     }
-    let left: Vec<&Grant> = counting.iter().filter(|g| !counting.iter().any(|other| other.prevails_over(g))).copied().collect();
+    // A `do` that only holds back sets no stricter grant aside.
+    let sets_aside = |other: &Grant, g: &Grant| other.prevails_over(g) && !(other.answer == Answer::Do && only_holds_back(other));
+    let left: Vec<&Grant> = counting.iter().filter(|g| !counting.iter().any(|other| sets_aside(other, g))).copied().collect();
     match left.iter().map(|g| g.answer).max() {
         None | Some(Answer::No) => Decision::No(Reason::NothingWritten),
         Some(Answer::Ask) => Decision::Ask,
