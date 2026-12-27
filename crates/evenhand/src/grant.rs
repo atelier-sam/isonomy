@@ -23,14 +23,38 @@ impl Kind {
     }
 }
 
-/// Where an action acts, or where an actor works. What is not said is never guessed: no grant bound to a place applies to it.
+/// One field of a place. "There is none" and "nobody told us" are two different things: on what is not known, a restriction holds back and nothing
+/// opens, except a grant that holds everywhere.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Field<T> {
+    #[default]
+    Unknown,
+    /// Known to be nowhere: in no project, held by nobody.
+    Nothing,
+    Known(T),
+}
+
+impl<T> Field<T> {
+    /// For a source where a missing value means "there is none".
+    #[must_use]
+    pub fn or_nothing(value: Option<T>) -> Self {
+        value.map_or(Self::Nothing, Self::Known)
+    }
+
+    #[must_use]
+    pub const fn known(&self) -> Option<&T> {
+        if let Self::Known(value) = self { Some(value) } else { None }
+    }
+}
+
+/// Where an action acts, or where an actor works. What is not said is `Unknown`, never guessed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Place {
-    pub org: Option<String>,
-    pub team: Option<String>,
-    pub project: Option<String>,
+    pub org: Field<String>,
+    pub team: Field<String>,
+    pub project: Field<String>,
     /// Who holds the thing aimed at.
-    pub held_by: Option<HeldBy>,
+    pub held_by: Field<HeldBy>,
 }
 
 /// A host that knows the key gives it; a host that knows only the name can only make answers stricter: "only its own" opens by the whole key,
@@ -55,6 +79,7 @@ impl HeldBy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadName {
     Identity,
+    Org,
     Project,
 }
 
@@ -62,17 +87,30 @@ impl std::fmt::Display for BadName {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let which = match self {
             Self::Identity => "identity",
+            Self::Org => "organization",
             Self::Project => "project",
         };
-        write!(f, "the {which} is empty, or holds \"/\", \":\", a control character, or a space at either end")
+        write!(f, "the {which} is empty, or holds \"/\", \":\", a control or invisible character, or a space at either end")
     }
 }
 
 impl std::error::Error for BadName {}
 
 /// `:` and `/` separate the parts of a key: a name holding one could spell someone else's key.
+/// One holding an invisible character would look like someone else. Letters that merely look alike, from two alphabets, are still accepted.
 fn sound_name(name: &str) -> bool {
-    !name.is_empty() && name.trim() == name && !name.chars().any(|c| matches!(c, '/' | ':') || c.is_control())
+    !name.is_empty() && name.trim() == name && !name.chars().any(|c| matches!(c, '/' | ':') || c.is_control() || deceives(c))
+}
+
+/// Characters that show nothing, or that turn the reading direction around.
+fn deceives(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fffb}' | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
 }
 
 /// It does NOT deserialize, and its fields cannot be set from outside: only an entry gate builds one, from a session or a certificate.
@@ -86,12 +124,15 @@ pub struct Actor {
 
 impl Actor {
     /// # Errors
-    /// The identity or the project cannot be part of a key. A bad name is refused, never repaired: a repaired one could be someone else's.
+    /// The identity, the organization or the project cannot be part of a key. A bad name is refused, never repaired: a repaired one could be someone else's.
     pub fn new(kind: Kind, identity: &str, roles: &[&str], place: Place) -> Result<Self, BadName> {
         if !sound_name(identity) {
             return Err(BadName::Identity);
         }
-        if !place.project.as_deref().is_none_or(sound_name) {
+        if !place.org.known().is_none_or(|o| sound_name(o)) {
+            return Err(BadName::Org);
+        }
+        if !place.project.known().is_none_or(|p| sound_name(p)) {
             return Err(BadName::Project);
         }
         Ok(Self { kind, identity: identity.to_owned(), roles: roles.iter().map(|&r| r.to_owned()).collect(), place })
@@ -118,13 +159,19 @@ impl Actor {
         &self.place
     }
 
-    /// The name under which its grants and keys are filed: an agent and a person with the same name, or the same name in two projects, are never
-    /// confused: `Actor::new` refuses the names that would allow it.
+    /// The name under which its grants and keys are filed: an agent and a person with the same name, or the same name in two projects or two
+    /// organizations, are never confused. `Actor::new` refuses the names that would allow it.
+    ///
+    /// `kind:org/project/name`, with an empty project when there is only an organization; `kind:project/name` or `kind:name` without one. The gate
+    /// must build an actor from the same facts every time: a grant set on the key that says the organization does not reach an actor built
+    /// without it.
     #[must_use]
     pub fn key(&self) -> String {
-        match &self.place.project {
-            Some(project) => format!("{}:{project}/{}", self.kind.word(), self.identity),
-            None => format!("{}:{}", self.kind.word(), self.identity),
+        let (kind, name) = (self.kind.word(), &self.identity);
+        match (self.place.org.known(), self.place.project.known()) {
+            (Some(org), project) => format!("{kind}:{org}/{}/{name}", project.map_or("", String::as_str)),
+            (None, Some(project)) => format!("{kind}:{project}/{name}"),
+            (None, None) => format!("{kind}:{name}"),
         }
     }
 }
@@ -271,12 +318,6 @@ impl What {
         }
     }
 
-    /// A family the action has left: only one of its former names is still in it.
-    fn used_to_cover(&self, d: &Declared) -> bool {
-        let Self::Family(object) = self else { return false };
-        !self.covers(d) && d.action.alias.iter().any(|name| name.split_once('.').is_some_and(|(o, _)| o == object))
-    }
-
     const fn precision(&self) -> u8 {
         match self {
             Self::Everything => 0,
@@ -336,16 +377,34 @@ impl Where {
         }
     }
 
-    /// A place that is not known is inside no other.
+    /// For certain: a place that is not known is inside no other.
     #[must_use]
     pub fn contains(&self, p: &Place, actor: &Actor) -> bool {
-        let same = |a: &Option<String>, b: &Option<String>| a.is_some() && a == b;
-        let is = |a: &Option<String>, b: &str| a.as_deref() == Some(b);
+        self.locates(p, actor) == Some(true)
+    }
+
+    /// `None`: nobody knows.
+    fn locates(&self, p: &Place, actor: &Actor) -> Option<bool> {
+        let is = |a: &Field<String>, b: &str| match a {
+            Field::Known(a) => Some(a == b),
+            Field::Nothing => Some(false),
+            Field::Unknown => None,
+        };
+        let same = |a: &Field<String>, b: &Field<String>| match b {
+            Field::Known(b) => is(a, b),
+            Field::Nothing => Some(false),
+            Field::Unknown if *a == Field::Nothing => Some(false),
+            Field::Unknown => None,
+        };
         match self {
-            Self::Everywhere => true,
+            Self::Everywhere => Some(true),
             Self::OwnOrg => same(&actor.place.org, &p.org),
             Self::Org(o) => is(&p.org, o),
-            Self::Team(o, t) => is(&p.org, o) && is(&p.team, t),
+            Self::Team(o, t) => match (is(&p.org, o), is(&p.team, t)) {
+                (Some(false), _) | (_, Some(false)) => Some(false),
+                (Some(true), Some(true)) => Some(true),
+                _ => None,
+            },
             Self::OwnProject => same(&actor.place.project, &p.project),
             Self::Project(id) => is(&p.project, id),
         }
@@ -377,7 +436,8 @@ pub struct Grant {
     /// Only what the actor holds itself.
     pub own_only: bool,
     pub answer: Answer,
-    /// The actions this grant covered when it was set, each with its fingerprint at that time.
+    /// The actions this grant covered when it was set, each with its fingerprint at that time. Record them for a `no` or an `ask` too: on `@read`,
+    /// they are what lets it follow an action that begins to write.
     pub seen: HashMap<String, String>,
 }
 
@@ -391,20 +451,36 @@ impl Grant {
 
     fn applies_to(&self, actor: &Actor, d: &Declared, p: &Place) -> bool {
         let holds_back = self.answer != Answer::Do;
-        let covered = self.what.covers(d) || (holds_back && self.what.used_to_cover(d));
-        let same_name = p.held_by.as_ref().is_some_and(|h| h.name() == actor.identity());
-        let held = self.is_its_own(actor, p) || (same_name && (holds_back || !self.has_seen(d)));
-        held && covered && self.belongs_to(actor) && self.at.contains(p, actor)
+        let covered = self.what.covers(d) || (holds_back && self.used_to_cover(d));
+        let there = self.at.locates(p, actor).unwrap_or(holds_back);
+        let held = self.is_its_own(actor, p).unwrap_or(holds_back || !self.has_seen(d));
+        held && there && covered && self.belongs_to(actor)
     }
 
-    fn is_its_own(&self, actor: &Actor, p: &Place) -> bool {
-        !self.own_only || matches!(&p.held_by, Some(HeldBy::Key(key)) if *key == actor.key())
+    /// `None`: nobody knows, or only the name is the same. A name that no actor could bear says nothing about who holds it.
+    fn is_its_own(&self, actor: &Actor, p: &Place) -> Option<bool> {
+        match &p.held_by {
+            _ if !self.own_only => Some(true),
+            Field::Known(HeldBy::Key(key)) if *key == actor.key() => Some(true),
+            Field::Known(h) if sound_name(h.name()) && h.name() != actor.identity() => Some(false),
+            Field::Nothing => Some(false),
+            Field::Known(_) | Field::Unknown => None,
+        }
     }
 
-    /// By the current name and the whole key. A grant that applies without this follows a former name, or a holder known by name only: it holds
-    /// back and opens nothing.
+    /// A family the action has left, one of its former names being still in it; or the reads, when this grant has seen it before it began to write.
+    fn used_to_cover(&self, d: &Declared) -> bool {
+        let mut former = d.action.alias.iter();
+        match &self.what {
+            What::Family(object) => former.any(|name| name.split_once('.').is_some_and(|(o, _)| o == object)),
+            What::Reads => self.seen.contains_key(d.action.id) || former.any(|name| self.seen.contains_key(*name)),
+            What::Everything | What::One(_) => false,
+        }
+    }
+
+    /// By the current name, in a place known for certain, held by the whole key. A grant that applies without this holds back and opens nothing.
     fn opens(&self, actor: &Actor, d: &Declared, p: &Place) -> bool {
-        self.what.covers(d) && self.is_its_own(actor, p)
+        self.what.covers(d) && self.at.contains(p, actor) && self.is_its_own(actor, p) == Some(true)
     }
 
     /// One rank per axis. "Only its own" narrows the place without comparing to other places: so it has a rank of its own.

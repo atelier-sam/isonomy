@@ -15,8 +15,12 @@ Write each action once, and judge everyone against the same table.
 - An **actor** is a person, an agent or a service. An agent also says on whose behalf it acts.
 - A **grant** is data: this actor or role, on this action, in this place, gets `do`, `ask` or `no`.
 
-Nothing written means `no`. A `no` always wins. When an agent acts for a person, both are judged and the strictest answer wins. An action that is
-new, or has changed since the grant was set, comes back as `ask` for an agent, unless a person has switched that caution off.
+Nothing written means `no`. A `no` always wins. When an agent acts for a person, both are judged and the strictest answer wins. What is not
+known about a place counts against the actor: a restriction holds, and only a grant that holds everywhere opens.
+
+An action that is new, or has changed since the grant was set, comes back as `ask` for an agent, unless a person has switched that caution off.
+"Changed" means its input, its effect, its natures, its version, or the action that undoes it. A change in the output, the target or the
+sentences is not seen: raise the version when it matters.
 
 Two natures are for people only in this version: `decide` (answering someone else's request) and `govern` (changing a grant or a protection, creating
 or replacing a key). An agent or a service is refused, even when a grant names the action.
@@ -26,7 +30,7 @@ or replacing a key). An agent or a service is refused, even when a grant names t
 One action, one grant, a person and an agent. Run it with `cargo run --example shopping_list`.
 
 ```rust
-use evenhand::{Action, Actor, Answer, Circumstances, Effect, Grant, Holder, Kind, OnBehalf, Place, Registry};
+use evenhand::{Action, Actor, Answer, Circumstances, Effect, Field, Grant, Holder, Kind, OnBehalf, Place, Registry};
 use evenhand::{Target, Undo, What, Where, decide, input_schema, output_schema};
 
 #[derive(schemars::JsonSchema)]
@@ -48,7 +52,7 @@ static ADD: Action = Action {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let registry = Registry::new([&ADD])?;
     let add = registry.find("item.add").ok_or("unknown action")?;
-    let home = Place { project: Some("home".into()), ..Place::default() };
+    let home = Place { project: Field::Known("home".into()), ..Place::default() };
     let member = Actor::new(Kind::Person, "member", &["household"], home.clone())?;
     let helper = Actor::new(Kind::Agent, "helper", &["household"], home.clone())?;
     let for_member = OnBehalf::people(vec![member.clone()]).ok_or("not a person")?;

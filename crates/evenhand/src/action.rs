@@ -83,7 +83,7 @@ pub struct Action {
     pub effect: Effect,
     /// An action that only reads may carry nothing but `Key`.
     pub natures: &'static [Nature],
-    /// Goes up when the meaning or the effect changes. What grants look at is the fingerprint, which an author cannot forget.
+    /// Goes up when the meaning, the effect or what the output gives away changes: the fingerprint takes the version, and cannot see these alone.
     pub version: u32,
 }
 

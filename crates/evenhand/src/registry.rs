@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use serde_json::{Map, Value, json};
 
 use crate::action::{Action, Effect, Nature, Undo};
-use crate::grant::{Actor, Circumstances, Decision, Grant, HeldBy, OnBehalf, Place, decide};
+use crate::grant::{Actor, Circumstances, Decision, Field, Grant, HeldBy, OnBehalf, Place, decide};
 
 /// An action of the registry, with what is computed once.
 #[derive(Debug)]
@@ -14,7 +14,10 @@ pub struct Declared {
     pub action: &'static Action,
     pub input: Value,
     pub output: Value,
-    /// Of the input, the effect and the natures: what, once changed, calls for a person to look again.
+    /// Of the input, the effect, the natures, the version and what undoes it: what, once changed, calls for a person to look again.
+    ///
+    /// Not of the output, the target or the sentences: a program may word or show the same action differently. An author who makes an action give
+    /// out more must raise its version.
     pub fingerprint: String,
 }
 
@@ -52,7 +55,13 @@ fn without_comments(v: &Value, names: bool) -> Value {
 fn fingerprint(action: &Action, input: &Value) -> String {
     let mut natures: Vec<&str> = action.natures.iter().map(|n| n.word()).collect();
     natures.sort_unstable();
-    let card = json!([without_comments(input, false), action.effect.word(), natures]).to_string();
+    // Why nothing undoes it is an explanation, like a comment.
+    let undo = match action.effect {
+        Effect::Read => json!(null),
+        Effect::Change { undo: Undo::By(other), .. } => json!(["by", other]),
+        Effect::Change { undo: Undo::Never(_), .. } => json!(["never"]),
+    };
+    let card = json!([without_comments(input, false), action.effect.word(), natures, action.version, undo]).to_string();
     let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, card.as_bytes());
     digest.as_ref().iter().fold(String::new(), |mut s, b| {
         // Writing into a string does not fail.
@@ -119,8 +128,8 @@ impl Registry {
     /// What this actor may do where it works, refusals included: this is what both the screen and the agent read.
     #[must_use]
     pub fn allowed(&self, actor: &Actor, behalf: &OnBehalf, grants: &[Grant], c: &Circumstances) -> Vec<Allowed<'_>> {
-        let its_own = Place { held_by: Some(HeldBy::Key(actor.key())), ..actor.place().clone() };
-        let someone_elses = Place { held_by: None, ..its_own.clone() };
+        let its_own = Place { held_by: Field::Known(HeldBy::Key(actor.key())), ..actor.place().clone() };
+        let someone_elses = Place { held_by: Field::Nothing, ..its_own.clone() };
         let one = |declared| {
             let decision = decide(actor, behalf, declared, &its_own, grants, c);
             let other = decide(actor, behalf, declared, &someone_elses, grants, c);

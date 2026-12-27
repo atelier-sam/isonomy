@@ -1,4 +1,4 @@
-use evenhand::{Action, Actor, Answer, Circumstances, Effect, Grant, Holder, Kind, OnBehalf, Place, Registry};
+use evenhand::{Action, Actor, Answer, Circumstances, Effect, Field, Grant, Holder, Kind, OnBehalf, Place, Registry};
 use evenhand::{Target, Undo, What, Where, decide, input_schema, output_schema};
 
 #[derive(schemars::JsonSchema)]
@@ -20,7 +20,7 @@ static ADD: Action = Action {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let registry = Registry::new([&ADD])?;
     let add = registry.find("item.add").ok_or("unknown action")?;
-    let home = Place { project: Some("home".into()), ..Place::default() };
+    let home = Place { project: Field::Known("home".into()), ..Place::default() };
     let member = Actor::new(Kind::Person, "member", &["household"], home.clone())?;
     let helper = Actor::new(Kind::Agent, "helper", &["household"], home.clone())?;
     let for_member = OnBehalf::people(vec![member.clone()]).ok_or("not a person")?;
