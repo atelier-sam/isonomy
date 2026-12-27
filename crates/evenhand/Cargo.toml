@@ -1,0 +1,19 @@
+# Actions, actors and grants, apart from everything else: no network, no database, no server.
+[package]
+name = "evenhand"
+description = "What can be done, who is asking, and whether they may: one table of grants for people, agents and services."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# The fingerprint of an action, to see that it has changed.
+aws-lc-rs = "1.19"
+# The shape of the input and of the output, drawn from the types in the code rather than copied by hand.
+schemars = "1"
+serde_json = "1"
+
+[lints]
+workspace = true

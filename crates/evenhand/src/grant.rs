@@ -1,0 +1,473 @@
+//! Who is asking, where, and whether they may. Everything is pure: the same grants give the same answer.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::action::{Effect, Nature};
+use crate::registry::Declared;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Person,
+    Agent,
+    Service,
+}
+
+impl Kind {
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Person => "person",
+            Self::Agent => "agent",
+            Self::Service => "service",
+        }
+    }
+}
+
+/// Where an action acts, or where an actor works. What is not said is never guessed: no grant bound to a place applies to it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Place {
+    pub org: Option<String>,
+    pub team: Option<String>,
+    pub project: Option<String>,
+    /// The identity of whoever holds the thing aimed at.
+    pub held_by: Option<String>,
+}
+
+/// It does NOT deserialize, and its fields cannot be set from outside: only an entry gate builds one, from a session or a certificate.
+#[derive(Debug, Clone)]
+pub struct Actor {
+    kind: Kind,
+    identity: String,
+    roles: Vec<String>,
+    place: Place,
+}
+
+impl Actor {
+    #[must_use]
+    pub fn new(kind: Kind, identity: &str, roles: &[&str], place: Place) -> Self {
+        Self { kind, identity: identity.to_owned(), roles: roles.iter().map(|&r| r.to_owned()).collect(), place }
+    }
+
+    #[must_use]
+    pub const fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    /// The name that signs.
+    #[must_use]
+    pub fn identity(&self) -> &str {
+        &self.identity
+    }
+
+    #[must_use]
+    pub fn roles(&self) -> &[String] {
+        &self.roles
+    }
+
+    #[must_use]
+    pub const fn place(&self) -> &Place {
+        &self.place
+    }
+
+    /// The name under which its grants and keys are filed: an agent and a person with the same name, or the same name in two projects, are never
+    /// confused. Neither `:` nor `/` may appear in an identity; nothing here checks it, so the entry gate must.
+    #[must_use]
+    pub fn key(&self) -> String {
+        match &self.place.project {
+            Some(project) => format!("{}:{project}/{}", self.kind.word(), self.identity),
+            None => format!("{}:{}", self.kind.word(), self.identity),
+        }
+    }
+}
+
+/// On whose behalf the actor acts. The program that runs the agent sets it, never the model.
+#[derive(Debug, Clone)]
+pub enum OnBehalf {
+    /// Never empty, and people only: `OnBehalf::people` sees to it.
+    People(People),
+    /// A mandate written by a person. As long as nothing keeps or checks mandates, it opens no more than a routine does.
+    Mandate(String),
+    /// A routine written by a person: the actor works by itself, and only the grants of its own post count, never `*`.
+    Itself,
+    /// The request does not say, or names someone the gate does not know: always `No`.
+    Unknown,
+}
+
+#[derive(Debug, Clone)]
+pub struct People(Vec<Actor>);
+
+impl OnBehalf {
+    /// A person acting for themselves is named here. `None`: the list is empty, or holds something other than a person.
+    #[must_use]
+    pub fn people(who: Vec<Actor>) -> Option<Self> {
+        (!who.is_empty() && who.iter().all(|a| a.kind == Kind::Person)).then_some(Self::People(People(who)))
+    }
+
+    #[must_use]
+    pub fn named(&self) -> &[Actor] {
+        if let Self::People(People(p)) = self { p } else { &[] }
+    }
+}
+
+/// From the widest to the strictest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Answer {
+    Do,
+    Ask,
+    No,
+}
+
+impl Answer {
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Do => "do",
+            Self::Ask => "ask",
+            Self::No => "no",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(word: &str) -> Option<Self> {
+        [Self::Do, Self::Ask, Self::No].into_iter().find(|a| a.word() == word)
+    }
+}
+
+/// Why it is no.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// Nothing is written: a person can open it.
+    NothingWritten,
+    /// Someone closed it.
+    Closed,
+    /// Answering in a person's place, or touching grants.
+    PeopleOnly,
+    /// The person it acts for does not have it.
+    NotTheirs,
+    /// Nobody knows on whose behalf it acts.
+    UnknownBehalf,
+}
+
+impl Reason {
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::NothingWritten => "nothing_written",
+            Self::Closed => "closed",
+            Self::PeopleOnly => "people_only",
+            Self::NotTheirs => "not_theirs",
+            Self::UnknownBehalf => "unknown_behalf",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Do,
+    /// A person accepts first.
+    Ask,
+    No(Reason),
+}
+
+impl Decision {
+    #[must_use]
+    pub const fn answer(self) -> Answer {
+        match self {
+            Self::Do => Answer::Do,
+            Self::Ask => Answer::Ask,
+            Self::No(_) => Answer::No,
+        }
+    }
+
+    #[must_use]
+    pub fn strictest(self, other: Self) -> Self {
+        if other.answer() > self.answer() { other } else { self }
+    }
+}
+
+/// What a grant is about. The order is that of precision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum What {
+    /// `*`
+    Everything,
+    /// `@read`: everything that changes nothing.
+    Reads,
+    /// `item.*`
+    Family(String),
+    /// `item.add`
+    One(String),
+}
+
+impl What {
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        match text {
+            "*" => return Some(Self::Everything),
+            "@read" => return Some(Self::Reads),
+            _ => {}
+        }
+        let (object, verb) = text.split_once('.').filter(|(o, _)| word(o))?;
+        if verb == "*" { Some(Self::Family(object.to_owned())) } else { word(verb).then(|| Self::One(text.to_owned())) }
+    }
+
+    #[must_use]
+    pub fn covers(&self, d: &Declared) -> bool {
+        match self {
+            Self::Everything => true,
+            Self::Reads => matches!(d.action.effect, Effect::Read),
+            Self::Family(object) => d.action.id.split_once('.').is_some_and(|(o, _)| o == object),
+            Self::One(id) => d.action.id == id || d.action.alias.contains(&id.as_str()),
+        }
+    }
+
+    const fn precision(&self) -> u8 {
+        match self {
+            Self::Everything => 0,
+            Self::Reads => 1,
+            Self::Family(_) => 2,
+            Self::One(_) => 3,
+        }
+    }
+
+    /// "Whatever reads" and "the items" overlap without either containing the other: neither is more precise.
+    const fn at_least_as_precise(&self, other: &Self) -> bool {
+        !matches!((self, other), (Self::Reads, Self::Family(_)) | (Self::Family(_), Self::Reads)) && self.precision() >= other.precision()
+    }
+
+    /// It names no sort of thing: it opens nothing to an agent working by itself.
+    const fn names_nothing(&self) -> bool {
+        matches!(self, Self::Everything | Self::Reads)
+    }
+
+    const fn names_one_action(&self) -> bool {
+        matches!(self, Self::One(_))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Where {
+    /// `everywhere`
+    Everywhere,
+    /// `own_org`: the one where the actor works.
+    OwnOrg,
+    /// `org:<id>`
+    Org(String),
+    /// `team:<org>/<id>`
+    Team(String, String),
+    /// `own_project`: the project where the actor works.
+    OwnProject,
+    /// `project:<id>`
+    Project(String),
+}
+
+impl Where {
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let name = |s: &str| (!s.is_empty()).then(|| s.to_owned());
+        match text {
+            "everywhere" => return Some(Self::Everywhere),
+            "own_org" => return Some(Self::OwnOrg),
+            "own_project" => return Some(Self::OwnProject),
+            _ => {}
+        }
+        let (sort, id) = text.split_once(':')?;
+        match sort {
+            "org" => name(id).map(Self::Org),
+            "project" => name(id).map(Self::Project),
+            "team" => id.split_once('/').and_then(|(o, t)| Some(Self::Team(name(o)?, name(t)?))),
+            _ => None,
+        }
+    }
+
+    /// A place that is not known is inside no other.
+    #[must_use]
+    pub fn contains(&self, p: &Place, actor: &Actor) -> bool {
+        let same = |a: &Option<String>, b: &Option<String>| a.is_some() && a == b;
+        let is = |a: &Option<String>, b: &str| a.as_deref() == Some(b);
+        match self {
+            Self::Everywhere => true,
+            Self::OwnOrg => same(&actor.place.org, &p.org),
+            Self::Org(o) => is(&p.org, o),
+            Self::Team(o, t) => is(&p.org, o) && is(&p.team, t),
+            Self::OwnProject => same(&actor.place.project, &p.project),
+            Self::Project(id) => is(&p.project, id),
+        }
+    }
+
+    const fn precision(&self) -> u8 {
+        match self {
+            Self::Everywhere => 0,
+            Self::OwnOrg | Self::Org(_) => 1,
+            Self::Team(..) => 2,
+            Self::OwnProject | Self::Project(_) => 3,
+        }
+    }
+}
+
+/// To whom a grant is given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Holder {
+    Role(String),
+    /// `Actor::key`.
+    Actor(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct Grant {
+    pub to: Holder,
+    pub what: What,
+    pub at: Where,
+    /// Only what the actor holds itself.
+    pub own_only: bool,
+    pub answer: Answer,
+    /// The actions this grant covered when it was set, each with its fingerprint at that time.
+    pub seen: HashMap<String, String>,
+}
+
+impl Grant {
+    fn belongs_to(&self, actor: &Actor) -> bool {
+        match &self.to {
+            Holder::Role(r) => actor.roles.contains(r),
+            Holder::Actor(key) => *key == actor.key(),
+        }
+    }
+
+    fn applies_to(&self, actor: &Actor, d: &Declared, p: &Place) -> bool {
+        let held = !self.own_only || p.held_by.as_deref() == Some(actor.identity());
+        held && self.belongs_to(actor) && self.what.covers(d) && self.at.contains(p, actor)
+    }
+
+    /// One rank per axis. "Only its own" narrows the place without comparing to other places: so it has a rank of its own.
+    fn precisions(&self) -> [u8; 4] {
+        [u8::from(matches!(self.to, Holder::Actor(_))), self.what.precision(), self.at.precision(), u8::from(self.own_only)]
+    }
+
+    /// At least as precise on every axis, and more precise on one.
+    fn prevails_over(&self, other: &Self) -> bool {
+        let (a, b) = (self.precisions(), other.precisions());
+        a != b && self.what.at_least_as_precise(&other.what) && a.iter().zip(&b).all(|(a, b)| a >= b)
+    }
+
+    fn has_seen(&self, d: &Declared) -> bool {
+        self.seen.get(d.action.id) == Some(&d.fingerprint)
+    }
+}
+
+/// What holds an agent back even when a grant is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Caution {
+    /// An action that is new, or has changed since the grant was set.
+    New,
+    Rule,
+    Send,
+    Erase,
+    Pay,
+    Access,
+    Key,
+}
+
+impl Caution {
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Rule => "rule",
+            Self::Send => "send",
+            Self::Erase => "erase",
+            Self::Pay => "pay",
+            Self::Access => "access",
+            Self::Key => "key",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(word: &str) -> Option<Self> {
+        [Self::New, Self::Rule, Self::Send, Self::Erase, Self::Pay, Self::Access, Self::Key].into_iter().find(|c| c.word() == word)
+    }
+
+    const fn of(n: Nature) -> Option<Self> {
+        match n {
+            Nature::Send => Some(Self::Send),
+            Nature::Erase => Some(Self::Erase),
+            Nature::Pay => Some(Self::Pay),
+            Nature::Access => Some(Self::Access),
+            Nature::Key => Some(Self::Key),
+            Nature::Rule => Some(Self::Rule),
+            // Closed before any caution comes into play.
+            Nature::Decide | Nature::Govern => None,
+        }
+    }
+}
+
+/// By default: every caution is on, and nobody knows whether text from outside is in the conversation.
+#[derive(Debug, Clone, Default)]
+pub struct Circumstances {
+    /// The cautions a person has switched off.
+    pub switched_off: HashSet<Caution>,
+    pub outside_text: Option<bool>,
+    /// The creations a person has just refused to this actor: for it, a `do` grant on them comes down to `ask`.
+    pub refused: HashSet<String>,
+}
+
+impl Circumstances {
+    /// Under any of its names: a renamed action does not lose its No.
+    fn was_just_refused(&self, d: &Declared) -> bool {
+        std::iter::once(&d.action.id).chain(d.action.alias).any(|name| self.refused.contains(*name))
+    }
+
+    fn holds_back(&self, d: &Declared, seen: bool) -> bool {
+        let on = |c| !self.switched_off.contains(&c);
+        let nature = |n: &Nature| Caution::of(*n).is_some_and(|c| on(c) && (c == Caution::Rule || self.outside_text != Some(false)));
+        (!seen && on(Caution::New)) || d.action.natures.iter().any(nature)
+    }
+}
+
+/// `alone`: it works by itself.
+fn for_one(actor: &Actor, alone: bool, d: &Declared, p: &Place, grants: &[Grant], c: &Circumstances) -> Decision {
+    let own: Vec<&Grant> = grants.iter().filter(|g| g.applies_to(actor, d, p)).collect();
+    // Before setting anything aside: a `no` set on everything also closes an actor working by itself.
+    if own.iter().any(|g| g.answer == Answer::No) {
+        return Decision::No(Reason::Closed);
+    }
+    // Answering a request and changing a grant are given by name: "everything" does not contain them.
+    let by_name_only = d.action.natures.iter().any(|n| matches!(n, Nature::Decide | Nature::Govern));
+    let too_broad = |g: &Grant| (alone && g.what.names_nothing()) || (by_name_only && !g.what.names_one_action());
+    // A grant set on everything opens nothing to an actor working by itself, but it does hold it back: setting it aside when it says `ask` too
+    // would let an agent dodge the request by claiming a routine. Holding back is not opening: on its own, it gives nothing.
+    let counting: Vec<&Grant> = own.into_iter().filter(|g| !(too_broad(g) && g.answer == Answer::Do)).collect();
+    if counting.iter().all(|g| too_broad(g)) {
+        return Decision::No(Reason::NothingWritten);
+    }
+    let left: Vec<&Grant> = counting.iter().filter(|g| !counting.iter().any(|other| other.prevails_over(g))).copied().collect();
+    match left.iter().map(|g| g.answer).max() {
+        None | Some(Answer::No) => Decision::No(Reason::NothingWritten),
+        Some(Answer::Ask) => Decision::Ask,
+        Some(Answer::Do) if actor.kind != Kind::Person && c.holds_back(d, left.iter().all(|g| g.has_seen(d))) => Decision::Ask,
+        Some(Answer::Do) => Decision::Do,
+    }
+}
+
+/// The only rule. `grants`: those of the actor and of the people it acts for, together; what is not written there is `No`.
+///
+/// The same table is read for the actor and for each person it acts for, and the strictest answer wins: nobody obtains through an agent what
+/// they could not do themselves.
+#[must_use]
+pub fn decide(actor: &Actor, behalf: &OnBehalf, d: &Declared, p: &Place, grants: &[Grant], c: &Circumstances) -> Decision {
+    if actor.kind != Kind::Person && d.action.natures.iter().any(|n| matches!(n, Nature::Decide | Nature::Govern)) {
+        return Decision::No(Reason::PeopleOnly);
+    }
+    let its_own = for_one(actor, matches!(behalf, OnBehalf::Itself | OnBehalf::Mandate(_)), d, p, grants, c);
+    let of_others = match behalf {
+        OnBehalf::Itself | OnBehalf::Mandate(_) => Decision::Do,
+        OnBehalf::Unknown => return Decision::No(Reason::UnknownBehalf),
+        OnBehalf::People(People(people)) => {
+            let theirs = people.iter().map(|q| for_one(q, false, d, p, grants, c)).fold(Decision::Do, Decision::strictest);
+            if matches!(theirs, Decision::No(_)) { Decision::No(Reason::NotTheirs) } else { theirs }
+        }
+    };
+    let said = its_own.strictest(of_others);
+    // Nothing exists yet to attach this No to: rather than look for something similar, the person sees the request again.
+    let look_again = actor.kind != Kind::Person && c.was_just_refused(d);
+    if look_again { said.strictest(Decision::Ask) } else { said }
+}
