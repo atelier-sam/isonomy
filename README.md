@@ -58,14 +58,14 @@ Write each action once. Judge everyone against the same table. No action ever sa
 Good tools already exist on both sides. Policy engines know who may do what. Agent SDKs know how to pause and ask. Isonomy puts the two in one place, for
 people as well as agents, and turns the careful choices on from the start.
 
-| | Policy engines<br><sub>Cedar, Cerbos, OpenFGA, SpiceDB, Casbin</sub> | Approvals in agent SDKs<br><sub>OpenAI Agents SDK, Vercel AI SDK</sub> | Isonomy |
+| | Isonomy | Policy engines<br><sub>Cedar, Cerbos, OpenFGA, SpiceDB, Casbin</sub> | Approvals in agent SDKs<br><sub>OpenAI Agents SDK, Vercel AI SDK</sub> |
 |---|---|---|---|
-| **Judges** | people, services, agents | the agent's tool calls | people, services, agents |
-| **Answers** | yes or no <sup>1</sup> | run it, or wait for someone | `do`, `ask` or `no` |
-| **An agent never gets more than its person** | possible: you write the policy, or [make a second check](https://openfga.dev/docs/modeling/agents/task-based-authorization) | left to your program | built in, [checked at random](crates/isonomy/tests/never_wider.rs) |
-| **Asks again after reading a web page or an e-mail** | you write it | [you write the condition](https://openai.github.io/openai-agents-js/guides/human-in-the-loop) | on by default, once your program says what was read, or does not know |
-| **Asks again when an action has changed** | you keep track | you keep track | on by default |
-| **Maturity** | years of use, many programs and objects | shipped with the SDK | **early, one Rust program, no outside audit** |
+| **Judges** | people, services, agents | people, services, agents | the agent's tool calls |
+| **Answers** | `do`, `ask` or `no` | yes or no <sup>1</sup> | run it, or wait for someone |
+| **An agent never gets more than its person** | built in, [checked at random](crates/isonomy/tests/never_wider.rs) | possible: you write the policy, or [make a second check](https://openfga.dev/docs/modeling/agents/task-based-authorization) | left to your program |
+| **Asks again after reading a web page or an e-mail** | on by default, once your program says what was read, or does not know | you write it | [you write the condition](https://openai.github.io/openai-agents-js/guides/human-in-the-loop) |
+| **Asks again when an action has changed** | on by default | you keep track | you keep track |
+| **Maturity** | **early, one Rust program, no outside audit** | years of use, many programs and objects | shipped with the SDK |
 
 <sub>1. SpiceDB can also answer that it depends on something missing from the request. Read in their public documentation in December 2026. If we got one
 wrong, please open an issue.</sub>
