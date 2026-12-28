@@ -1,0 +1,11 @@
+name: An idea, or something that hurt
+description: A missing piece, a confusing name, a case the table cannot express.
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you building, and where did you get stuck?
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: What would have helped? }

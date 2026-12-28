@@ -1,0 +1,24 @@
+name: A wrong or surprising answer
+description: It said do, ask or no, and you expected something else.
+body:
+  - type: markdown
+    attributes:
+      value: If an agent could use this to harm someone, please do not post it here. Use "Report a vulnerability" in the Security tab.
+  - type: textarea
+    id: case
+    attributes:
+      label: The smallest case that shows it
+      description: The action, the grants, the actor, and for whom it acts.
+      render: rust
+    validations: { required: true }
+  - type: input
+    id: got
+    attributes: { label: What it answered }
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes: { label: What you expected, and why }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version of isonomy and of Rust }

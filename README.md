@@ -1,106 +1,163 @@
-# Isonomy
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/art/logo-dark.svg">
+    <img src="docs/art/logo-light.svg" alt="isonomy" width="380">
+  </picture>
+</p>
 
-From the Greek "isonomia": the same law for everyone.
+<h3 align="center">People and agents. The same buttons, the same rights.</h3>
 
-**Early. The API will change. Not audited.**
+<p align="center">
+  A Rust library that answers one question: may this person, or this agent, do this, here, now?<br>
+  From the Greek <em>isonomia</em>, the same law for everyone.
+</p>
 
-## The problem
+<p align="center">
+  <a href="https://crates.io/crates/isonomy"><img src="https://img.shields.io/crates/v/isonomy.svg" alt="crates.io"></a>
+  <a href="https://docs.rs/isonomy"><img src="https://img.shields.io/docsrs/isonomy" alt="docs.rs"></a>
+  <img src="https://img.shields.io/badge/rust-1.90%2B-8a6d3b" alt="Rust 1.90 or newer">
+  <img src="https://img.shields.io/badge/unsafe-forbidden-3f7f5f" alt="unsafe code is forbidden">
+  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-5b6472" alt="MIT or Apache-2.0"></a>
+</p>
 
-A program has buttons for people. Then an agent arrives, and it gets its own set of tools with its own rules. Now there are two lists of what
-can be done and two ideas of who may do it, and they drift apart.
+<p align="center">
+  <a href="#try-it">Try it</a> ·
+  <a href="docs/how-it-decides.md">How it decides</a> ·
+  <a href="https://docs.rs/isonomy">API</a> ·
+  <a href="#where-it-stands">Where it stands</a> ·
+  <a href="CONTRIBUTING.md">Take part</a>
+</p>
 
-## The idea
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/art/table-dark.svg">
+    <img src="docs/art/table-light.svg" width="880" alt="One table of grants. Alma, a person, and helper, her agent, get the same answers. After reading a web page, the agent must ask before writing to someone or paying. For nobody known, every answer is no.">
+  </picture>
+</p>
 
-Write each action once, and judge everyone against the same table.
+> [!WARNING]
+> Early. The API will change, and nobody outside the project has audited it. Do not let it guard anything that matters yet.
 
-- An **action** is what can be done: its input, its output, whether it changes something, and how to undo it.
-- An **actor** is a person, an agent or a service. An agent also says on whose behalf it acts.
-- A **grant** is data: this actor or role, on this action, in this place, gets `do`, `ask` or `no`.
+## Why
 
-Nothing written means `no`. A `no` always wins. When an agent acts for a person, both are judged and the strictest answer wins. What is not
-known about a place counts against the actor: a restriction holds, and only a grant that holds everywhere opens.
+A program has buttons for people. Then an agent arrives, and it gets its own tools, with its own rules. Now there are two lists of what can be
+done and two ideas of who may do it. They drift apart, and one day the agent can do something the person could not, or the reverse.
 
-An action that is new, or has changed since the grant was set, comes back as `ask` for an agent, unless a person has switched that caution off.
-"Changed" means its input, its effect, its natures, its version, or the action that undoes it. A change in the output, the target or the
-sentences is not seen: raise the version when it matters.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/art/idea-dark.svg">
+    <img src="docs/art/idea-light.svg" width="880" alt="Usually, buttons and agent tools carry their own rules and drift apart. With isonomy, both call one action, judged against one table: do, ask or no.">
+  </picture>
+</p>
 
-Two natures are for people only in this version: `decide` (answering someone else's request) and `govern` (changing a grant or a protection, creating
-or replacing a key). An agent or a service is refused, even when a grant names the action.
+Write each action once. Judge everyone against the same table. No action ever says "if this is an agent".
 
-## Example
+## Try it
 
-One action, one grant, a person and an agent. Run it with `cargo run --example shopping_list`.
+The picture above is not a mock-up. It is what this prints:
 
-```rust
-use isonomy::{Action, Actor, Answer, Circumstances, Effect, Field, Grant, Holder, Kind, OnBehalf, Place, Registry};
-use isonomy::{Target, Undo, What, Where, decide, input_schema, output_schema};
-
-#[derive(schemars::JsonSchema)]
-struct AddItem {
-    name: String,
-}
-
-static ADD: Action = Action {
-    id: "item.add",
-    alias: &[],
-    says: &[("en", "Add to the shopping list")],
-    input: input_schema::<AddItem>,
-    output: output_schema::<Vec<String>>,
-    effect: Effect::Change { target: Target::New("item"), undo: Undo::Never("this example cannot remove an item") },
-    natures: &[],
-    version: 1,
-};
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let registry = Registry::new([&ADD])?;
-    let add = registry.find("item.add").ok_or("unknown action")?;
-    let home = Place { project: Field::Known("home".into()), ..Place::default() };
-    let member = Actor::new(Kind::Person, "member", &["household"], home.clone())?;
-    let helper = Actor::new(Kind::Agent, "helper", &["household"], home.clone())?;
-    let for_member = OnBehalf::people(vec![member.clone()]).ok_or("not a person")?;
-    // One grant, for both hands. It notes the actions it covers today: a new or changed one will ask first.
-    let (to, what) = (Holder::Role("household".into()), What::parse("item.*").ok_or("bad grant")?);
-    let grants = [Grant::new(&registry, to, what, Where::OwnProject, Answer::Do)?];
-    let ask = |who, behalf| decide(who, behalf, add, &home, &grants, &Circumstances::default());
-
-    let mut list = Vec::new();
-    if ask(&member, &for_member).answer() == Answer::Do {
-        let input = AddItem { name: "apples".into() };
-        list.push(input.name);
-    }
-    println!("list: {list:?}, agent for the member: {:?}", ask(&helper, &for_member));
-    println!("agent for someone unknown: {:?}", ask(&helper, &OnBehalf::Unknown));
-    Ok(())
-}
+```sh
+git clone https://github.com/atelier-sam/isonomy && cd isonomy
+cargo run --example household
 ```
-
-It prints:
 
 ```text
-list: ["apples"], agent for the member: Do
-agent for someone unknown: No(UnknownBehalf)
+                          alma                 helper, for alma     ...after a web page  ...for nobody known
+Read the shopping list    do                   do                   do                   no
+Add to the shopping list  do                   do                   do                   no
+Write to the neighbours   do                   do                   ask                  no
+Pay a bill                do                   do                   ask                  no
+Change who may do what    do                   no                   no                   no
 ```
 
-Setting the grant notes the actions it covers today, as they are. The day "add" changes, or another `item.*` action appears, the agent gets `Ask`
-until someone sets the grant again. Store the note with the grant, and read it back with `Grant::from_stored`.
+The whole table behind it is two lines, written for a role that Alma and her agent share:
 
-Show `registry.covered(&what)` to whoever is about to set a grant. `Grant::new` refuses one that covers no action, so a mistyped `no` cannot pass for
-a closed door: `"item.ad" covers no action, did you mean "item.add"?`. It cannot check the place or the holder, which only your program knows.
+```rust
+let grants = [grant("*")?, grant("grant.change")?]; // household, in its own project: do
+```
 
-Two names can read the same on a screen: letters from two alphabets look alike, and an accent can be written in two ways. Show the kind and the
-project next to the name.
+Nobody wrote a rule for the web page, for the stranger, or to keep the agent away from the table itself. Those come with the library.
+See [`household.rs`](crates/isonomy/examples/household.rs).
 
-## What does not exist yet
+## What you get
 
-This crate only decides. It does not enforce anything: your program has to call `decide` before acting, and it alone builds the actors. There is no
+| | |
+|---|---|
+| **Three answers** | `do`, `ask` or `no`. Nothing written means `no`, and a `no` always wins. |
+| **Never more than the person** | An agent acting for someone is judged, then that person is, and the strictest answer wins. If nobody knows for whom it acts: `no`. |
+| **Careful after reading the outside world** | Once text from a web page or an e-mail is in the conversation, sending, paying, erasing, sharing and using a key come back as `ask`. The same when your program does not know. |
+| **An old yes does not cover a new action** | A grant notes the actions as they were when it was set. Change an action's input or effect, or add a new one, and the agent asks again. |
+| **Some things stay with people** | Answering someone else's request, or changing a grant: an agent is refused, even if a grant names it. |
+| **One menu for both** | `registry.allowed(..)` lists what an actor may do, refusals included. Draw your buttons from it, and give the same list to the agent. |
+| **Actions that describe themselves** | Input and output schemas come from your Rust types. An action that changes something must say how to undo it, or why it cannot be undone. |
+| **Typos do not look like closed doors** | `"item.ad" covers no action, did you mean "item.add"?` |
 
-- gate that checks the input, decides, writes and gives a receipt;
-- storage for requests waiting for an answer;
-- journal;
-- tool search for agents;
-- HTTP or MCP adapter.
+It is small enough to read in one sitting: about 1,100 lines, no `unsafe`, no network, no database, no server.
 
-`decide` says `Ask`; asking someone, and keeping their answer, is up to you for now.
+## Use it
+
+```sh
+cargo add isonomy
+```
+
+An action is declared once, next to the code that does it:
+
+```rust
+static PAY: Action = Action {
+    id: "bill.pay",
+    alias: &[],
+    says: &[("en", "Pay a bill")],
+    input: input_schema::<PayBill>,
+    output: output_schema::<Receipt>,
+    effect: Effect::Change { target: Target::New("payment"), undo: Undo::Never("the bank has it") },
+    natures: &[Nature::Pay],
+    version: 1,
+};
+```
+
+Then the button and the agent's tool go through the same call:
+
+```rust
+match decide(&actor, &on_behalf, pay, &place, &grants, &circumstances) {
+    Decision::Do => pay_the_bill(input),
+    Decision::Ask => ask_someone_who_may(input),
+    Decision::No(reason) => refuse(reason.code()),
+}
+```
+
+Your program builds the actor and says for whom it acts. Never let the model fill those in. A person clicking a button acts for themselves:
+`OnBehalf::people(vec![actor.clone()])`.
+
+[`shopping_list.rs`](crates/isonomy/examples/shopping_list.rs) is a complete program with one action.
+
+## Where it stands
+
+Isonomy decides. It does not yet enforce: your program has to call `decide` before acting.
+
+- [x] Actions, actors, grants, and the decision
+- [x] The menu for screens and agents, and two ready-made profiles
+- [ ] **The gate**: check the input, decide, write and give a receipt, in one place
+- [ ] Requests waiting for a person, and their answers
+- [ ] A journal of who did what, for whom
+- [ ] Adapters for HTTP and MCP
+- [ ] Try it in the browser, with the real code
+
+## When something else fits better
+
+Isonomy is young and narrow. These are mature, and better at what they do:
+
+- [OpenFGA](https://github.com/openfga/openfga) and [SpiceDB](https://github.com/authzed/spicedb), for permissions that follow relations between many objects, served to many programs.
+- [Cedar](https://github.com/cedar-policy/cedar), for a policy language that can be analysed.
+- [Cerbos](https://github.com/cerbos/cerbos), for policies in YAML, answered by a separate service.
+- [Casbin](https://github.com/apache/casbin-rs), for choosing among several access control models.
+
+Isonomy is for one program that people and agents use side by side, where "ask a person first" is a normal answer.
+
+## Take part
+
+The most useful thing today is to try to break it: a case where an agent gets more than its person is a bug we want to know about.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how the code is laid out, what to start with, and how a change reaches the main branch.
+For a security problem, see [SECURITY.md](SECURITY.md) first.
 
 ## License
 
