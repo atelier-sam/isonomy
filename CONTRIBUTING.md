@@ -27,11 +27,10 @@ Start with [`household.rs`](crates/isonomy/examples/household.rs), then [How it 
 
 ## Good places to start
 
-- **A person who gets `no` everywhere.** `OnBehalf::Itself` means "a routine working alone", so a person passed that way gets nothing from a grant on
-  `*`. It is easy to fall into. Make it clear, or impossible.
 - **A sentence for each `no`.** `Reason` has a code. A screen needs words, in more than one language.
 - **How fast is it?** Nobody has measured `decide` with 10, 1,000 and 100,000 grants.
-- **"Never more than the person", drawn at random.** `silence.rs` does this for missing information. The same is wanted for people and their agents.
+- **Break the main promise.** `never_wider.rs` draws grants at random and checks that an agent never gets more than its person. Widen what it draws, or
+  find a case it misses. If that case could harm someone, report it in private (see [SECURITY.md](SECURITY.md)).
 
 Larger pieces, to be discussed first: the gate, the requests waiting for a person, the journal, the HTTP and MCP adapters, and a page to try it in
 the browser.

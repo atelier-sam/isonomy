@@ -185,6 +185,7 @@ pub enum OnBehalf {
     /// A mandate written by a person. As long as nothing keeps or checks mandates, it opens no more than a routine does.
     Mandate(String),
     /// A routine written by a person: the actor works by itself, and only the grants of its own post count, never `*`.
+    /// Not for a person acting for themselves: that is `OnBehalf::themselves`.
     Itself,
     /// The request does not say, or names someone the gate does not know: always `No`.
     Unknown,
@@ -194,10 +195,17 @@ pub enum OnBehalf {
 pub struct People(Vec<Actor>);
 
 impl OnBehalf {
-    /// A person acting for themselves is named here. `None`: the list is empty, or holds something other than a person.
+    /// Those an agent acts for; for a person acting alone, see `themselves`. `None`: the list is empty, or holds something other than a person.
     #[must_use]
     pub fn people(who: Vec<Actor>) -> Option<Self> {
         (!who.is_empty() && who.iter().all(|a| a.kind == Kind::Person)).then_some(Self::People(People(who)))
+    }
+
+    /// A person acting for themselves, and not `Itself`: that one is a routine working alone, and a grant on `*` would open nothing to it.
+    /// `None`: this is not a person.
+    #[must_use]
+    pub fn themselves(person: &Actor) -> Option<Self> {
+        Self::people(vec![person.clone()])
     }
 
     #[must_use]

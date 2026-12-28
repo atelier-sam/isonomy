@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let home = Place { project: Field::Known("home".into()), ..Place::default() };
     let member = Actor::new(Kind::Person, "member", &["household"], home.clone())?;
     let helper = Actor::new(Kind::Agent, "helper", &["household"], home.clone())?;
-    let for_member = OnBehalf::people(vec![member.clone()]).ok_or("not a person")?;
+    let for_member = OnBehalf::themselves(&member).ok_or("not a person")?;
     // One grant, for both hands. It notes the actions it covers today: a new or changed one will ask first.
     let (to, what) = (Holder::Role("household".into()), What::parse("item.*").ok_or("bad grant")?);
     let grants = [Grant::new(&registry, to, what, Where::OwnProject, Answer::Do)?];

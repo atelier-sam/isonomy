@@ -56,6 +56,12 @@ They only ever turn a `do` into an `ask`, only for agents and services, and a pe
 "Changed" means its input, its effect, its natures, its version, or the action that undoes it. A change in the output, the target or the sentences
 is not seen: raise `version` when it matters.
 
+## Never more than the person
+
+An agent acting for several people gets the strictest of their answers and its own. [`never_wider.rs`](../crates/isonomy/tests/never_wider.rs)
+checks this on tables of grants drawn at random. A routine working by itself acts for nobody, so there is nobody to compare it with: only the grants
+of its own post open anything to it.
+
 ## Not knowing never helps
 
 What is unknown about a place counts against the actor: a restriction holds, and only a grant that holds everywhere opens. Leaving something out
