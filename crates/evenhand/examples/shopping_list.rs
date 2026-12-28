@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let for_member = OnBehalf::people(vec![member.clone()]).ok_or("not a person")?;
     // One grant, for both hands. It notes the actions it covers today: a new or changed one will ask first.
     let (to, what) = (Holder::Role("household".into()), What::parse("item.*").ok_or("bad grant")?);
-    let grants = [Grant::new(&registry, to, what, Where::OwnProject, Answer::Do)];
+    let grants = [Grant::new(&registry, to, what, Where::OwnProject, Answer::Do)?];
     let ask = |who, behalf| decide(who, behalf, add, &home, &grants, &Circumstances::default());
 
     let mut list = Vec::new();

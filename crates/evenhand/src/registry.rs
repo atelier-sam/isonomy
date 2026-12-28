@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use serde_json::{Map, Value, json};
 
 use crate::action::{Action, Effect, Nature, Undo};
-use crate::grant::{Actor, Circumstances, Decision, Field, Grant, HeldBy, OnBehalf, Place, decide};
+use crate::grant::{Actor, Circumstances, Decision, Field, Grant, HeldBy, OnBehalf, Place, What, decide};
 
 /// An action of the registry, with what is computed once.
 #[derive(Debug)]
@@ -123,6 +123,12 @@ impl Registry {
     #[must_use]
     pub fn all(&self) -> &[Declared] {
         &self.all
+    }
+
+    /// The actions this covers today, to be shown to whoever is about to set a grant on it. `Grant::new` notes these and refuses an empty list.
+    #[must_use]
+    pub fn covered(&self, what: &What) -> Vec<&Declared> {
+        self.all.iter().filter(|d| what.covers(d)).collect()
     }
 
     /// What this actor may do where it works, refusals included: this is what both the screen and the agent read.

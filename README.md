@@ -58,7 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let for_member = OnBehalf::people(vec![member.clone()]).ok_or("not a person")?;
     // One grant, for both hands. It notes the actions it covers today: a new or changed one will ask first.
     let (to, what) = (Holder::Role("household".into()), What::parse("item.*").ok_or("bad grant")?);
-    let grants = [Grant::new(&registry, to, what, Where::OwnProject, Answer::Do)];
+    let grants = [Grant::new(&registry, to, what, Where::OwnProject, Answer::Do)?];
     let ask = |who, behalf| decide(who, behalf, add, &home, &grants, &Circumstances::default());
 
     let mut list = Vec::new();
@@ -81,6 +81,9 @@ agent for someone unknown: No(UnknownBehalf)
 
 Setting the grant notes the actions it covers today, as they are. The day "add" changes, or another `item.*` action appears, the agent gets `Ask`
 until someone sets the grant again. Store the note with the grant, and read it back with `Grant::from_stored`.
+
+Show `registry.covered(&what)` to whoever is about to set a grant. `Grant::new` refuses one that covers no action, so a mistyped `no` cannot pass for
+a closed door: `"item.ad" covers no action, did you mean "item.add"?`. It cannot check the place or the holder, which only your program knows.
 
 Two names can read the same on a screen: letters from two alphabets look alike, and an accent can be written in two ways. Show the kind and the
 project next to the name.

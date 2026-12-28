@@ -13,8 +13,8 @@ mod schema;
 
 pub use action::{Action, Effect, Nature, Target, Undo};
 pub use grant::{
-    Actor, Answer, BadName, Caution, Circumstances, Decision, Field, Grant, HeldBy, Holder, Kind, OnBehalf, Place, Reason, What, Where,
-    decide,
+    Actor, Answer, BadName, Caution, Circumstances, CoversNothing, Decision, Field, Grant, HeldBy, Holder, Kind, OnBehalf, Place, Reason,
+    What, Where, decide,
 };
 pub use profiles::{EVERYTHING, Profile, ProfileLine, READ_ONLY};
 pub use registry::{Allowed, Declared, Registry};

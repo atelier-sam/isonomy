@@ -295,6 +295,18 @@ pub enum What {
     One(String),
 }
 
+/// As `What::parse` reads it.
+impl std::fmt::Display for What {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Everything => f.write_str("*"),
+            Self::Reads => f.write_str("@read"),
+            Self::Family(object) => write!(f, "{object}.*"),
+            Self::One(id) => f.write_str(id),
+        }
+    }
+}
+
 impl What {
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
@@ -429,6 +441,58 @@ pub enum Holder {
     Actor(String),
 }
 
+/// Why no grant was made: what was written covers no action of the registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoversNothing {
+    /// As it was written.
+    pub written: String,
+    /// The closest name that does cover something, if one is close enough to be what was meant.
+    pub closest: Option<String>,
+}
+
+impl std::fmt::Display for CoversNothing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "\"{}\" covers no action", self.written)?;
+        self.closest.as_ref().map_or(Ok(()), |name| write!(f, ", did you mean \"{name}\"?"))
+    }
+}
+
+impl std::error::Error for CoversNothing {}
+
+/// A family answers for a family, an action for an action: suggesting something wider would open or close more than was meant.
+fn closest(registry: &Registry, what: &What) -> Option<String> {
+    let family = |id: &str| id.split_once('.').map(|(object, _)| object.to_owned());
+    let (written, known): (&str, Vec<(String, String)>) = match what {
+        What::Everything | What::Reads => return None,
+        What::One(id) => (id, registry.all().iter().map(|d| (d.action.id.to_owned(), d.action.id.to_owned())).collect()),
+        // A family that every action has left is known by its former name, and leads to the present one.
+        What::Family(object) => {
+            let names = |d: &Declared| {
+                let now = family(d.action.id)?;
+                let all = std::iter::once(&d.action.id).chain(d.action.alias).filter_map(|name| family(name));
+                Some(all.map(|name| (name, format!("{now}.*"))).collect::<Vec<_>>())
+            };
+            (object, registry.all().iter().filter_map(names).flatten().collect())
+        }
+    };
+    let (far, name) = known.into_iter().map(|(name, meant)| (distance(written, &name), meant)).min()?;
+    (far <= 1 + written.chars().count() / 4).then_some(name)
+}
+
+/// How many characters to add, remove or replace to go from one to the other.
+fn distance(a: &str, b: &str) -> usize {
+    let mut row: Vec<usize> = (0..=b.chars().count()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut next = vec![i + 1];
+        for ((y, pair), left) in b.chars().zip(row.windows(2)).zip(0..) {
+            let replaced = pair[0] + usize::from(x != y);
+            next.push(replaced.min(pair[1] + 1).min(next[left] + 1));
+        }
+        row = next;
+    }
+    row.last().copied().unwrap_or_default()
+}
+
 /// Its fields cannot be set one by one: changed without its note, a grant would vouch for actions nobody has looked at.
 #[derive(Debug, Clone)]
 pub struct Grant {
@@ -444,12 +508,18 @@ impl Grant {
     /// A grant being set now. It notes every action it covers today, with its fingerprint, whatever the answer: a `do` then opens these actions as
     /// they are, and a restriction on `@read` can follow one that begins to write.
     ///
-    /// Whoever sets it vouches for what it covers today, so show them that list first. An action added later, or changed, is not in the note.
-    #[must_use]
-    pub fn new(registry: &Registry, to: Holder, what: What, at: Where, answer: Answer) -> Self {
-        let covered = registry.all().iter().filter(|d| what.covers(d));
-        let seen = covered.map(|d| (d.action.id.to_owned(), d.fingerprint.clone())).collect();
-        Self { to, what, at, own_only: false, answer, seen }
+    /// Whoever sets it vouches for what it covers today: show them `Registry::covered` first. An action added later, or changed, is not in the note.
+    ///
+    /// # Errors
+    /// It covers no action of this registry. A mistyped `no` would otherwise look like a closed door, and close nothing.
+    ///
+    /// Only the action is checked: the registry knows neither the places nor the holders, so check `at` and `to` against your own lists.
+    pub fn new(registry: &Registry, to: Holder, what: What, at: Where, answer: Answer) -> Result<Self, CoversNothing> {
+        let seen: HashMap<_, _> = registry.covered(&what).into_iter().map(|d| (d.action.id.to_owned(), d.fingerprint.clone())).collect();
+        if seen.is_empty() {
+            return Err(CoversNothing { closest: closest(registry, &what), written: what.to_string() });
+        }
+        Ok(Self { to, what, at, own_only: false, answer, seen })
     }
 
     /// The same grant, only on what the actor holds itself.
@@ -461,6 +531,8 @@ impl Grant {
 
     /// A grant read back from where it was stored, with the note it had: what `seen` gave when it was set. Never for a new one: an empty or
     /// recomputed note would lose what was reviewed, or vouch for what was not.
+    ///
+    /// It accepts an action that no longer exists: a stored `no` stays readable, and closes again if the action comes back.
     #[must_use]
     pub const fn from_stored(to: Holder, what: What, at: Where, own_only: bool, answer: Answer, seen: HashMap<String, String>) -> Self {
         Self { to, what, at, own_only, answer, seen }
