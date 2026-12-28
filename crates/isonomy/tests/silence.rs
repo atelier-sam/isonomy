@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use evenhand::{
+use isonomy::{
     Action, Actor, Answer, Caution, Circumstances, Effect, Field, Grant, HeldBy, Holder, Kind, OnBehalf, Place, Registry, Target, Undo,
     What, Where, decide,
 };

@@ -1,6 +1,6 @@
 # Actions, actors and grants, apart from everything else: no network, no database, no server.
 [package]
-name = "evenhand"
+name = "isonomy"
 description = "What can be done, who is asking, and whether they may: one table of grants for people, agents and services."
 version = "0.1.0"
 edition.workspace = true

@@ -1,5 +1,5 @@
-use evenhand::{Action, Actor, Answer, Circumstances, Effect, Field, Grant, Holder, Kind, OnBehalf, Place, Registry};
-use evenhand::{Target, Undo, What, Where, decide, input_schema, output_schema};
+use isonomy::{Action, Actor, Answer, Circumstances, Effect, Field, Grant, Holder, Kind, OnBehalf, Place, Registry};
+use isonomy::{Target, Undo, What, Where, decide, input_schema, output_schema};
 
 #[derive(schemars::JsonSchema)]
 struct AddItem {

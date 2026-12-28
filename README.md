@@ -1,4 +1,6 @@
-# Evenhand
+# Isonomy
+
+From the Greek "isonomia": the same law for everyone.
 
 **Early. The API will change. Not audited.**
 
@@ -30,8 +32,8 @@ or replacing a key). An agent or a service is refused, even when a grant names t
 One action, one grant, a person and an agent. Run it with `cargo run --example shopping_list`.
 
 ```rust
-use evenhand::{Action, Actor, Answer, Circumstances, Effect, Field, Grant, Holder, Kind, OnBehalf, Place, Registry};
-use evenhand::{Target, Undo, What, Where, decide, input_schema, output_schema};
+use isonomy::{Action, Actor, Answer, Circumstances, Effect, Field, Grant, Holder, Kind, OnBehalf, Place, Registry};
+use isonomy::{Target, Undo, What, Where, decide, input_schema, output_schema};
 
 #[derive(schemars::JsonSchema)]
 struct AddItem {
@@ -103,4 +105,4 @@ This crate only decides. It does not enforce anything: your program has to call 
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option.
-Copyright 2026 The Evenhand contributors.
+Copyright 2026 The Isonomy contributors.
