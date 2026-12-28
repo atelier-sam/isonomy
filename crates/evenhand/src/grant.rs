@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::action::{Effect, Nature};
-use crate::registry::Declared;
+use crate::registry::{Declared, Registry};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -97,7 +97,7 @@ impl std::fmt::Display for BadName {
 impl std::error::Error for BadName {}
 
 /// `:` and `/` separate the parts of a key: a name holding one could spell someone else's key.
-/// One holding an invisible character would look like someone else. Letters that merely look alike, from two alphabets, are still accepted.
+/// One holding an invisible character would look like someone else.
 fn sound_name(name: &str) -> bool {
     !name.is_empty() && name.trim() == name && !name.chars().any(|c| matches!(c, '/' | ':') || c.is_control() || deceives(c))
 }
@@ -143,7 +143,8 @@ impl Actor {
         self.kind
     }
 
-    /// The name that signs.
+    /// The name that signs. On a screen, show the kind and the project next to it: letters from two alphabets can look alike, and the same accent can
+    /// be written in two ways, so two different names may read the same.
     #[must_use]
     pub fn identity(&self) -> &str {
         &self.identity
@@ -428,20 +429,75 @@ pub enum Holder {
     Actor(String),
 }
 
+/// Its fields cannot be set one by one: changed without its note, a grant would vouch for actions nobody has looked at.
 #[derive(Debug, Clone)]
 pub struct Grant {
-    pub to: Holder,
-    pub what: What,
-    pub at: Where,
-    /// Only what the actor holds itself.
-    pub own_only: bool,
-    pub answer: Answer,
-    /// The actions this grant covered when it was set, each with its fingerprint at that time. Record them for a `no` or an `ask` too: on `@read`,
-    /// they are what lets it follow an action that begins to write.
-    pub seen: HashMap<String, String>,
+    to: Holder,
+    what: What,
+    at: Where,
+    own_only: bool,
+    answer: Answer,
+    seen: HashMap<String, String>,
 }
 
 impl Grant {
+    /// A grant being set now. It notes every action it covers today, with its fingerprint, whatever the answer: a `do` then opens these actions as
+    /// they are, and a restriction on `@read` can follow one that begins to write.
+    ///
+    /// Whoever sets it vouches for what it covers today, so show them that list first. An action added later, or changed, is not in the note.
+    #[must_use]
+    pub fn new(registry: &Registry, to: Holder, what: What, at: Where, answer: Answer) -> Self {
+        let covered = registry.all().iter().filter(|d| what.covers(d));
+        let seen = covered.map(|d| (d.action.id.to_owned(), d.fingerprint.clone())).collect();
+        Self { to, what, at, own_only: false, answer, seen }
+    }
+
+    /// The same grant, only on what the actor holds itself.
+    #[must_use]
+    pub fn only_its_own(mut self) -> Self {
+        self.own_only = true;
+        self
+    }
+
+    /// A grant read back from where it was stored, with the note it had: what `seen` gave when it was set. Never for a new one: an empty or
+    /// recomputed note would lose what was reviewed, or vouch for what was not.
+    #[must_use]
+    pub const fn from_stored(to: Holder, what: What, at: Where, own_only: bool, answer: Answer, seen: HashMap<String, String>) -> Self {
+        Self { to, what, at, own_only, answer, seen }
+    }
+
+    #[must_use]
+    pub const fn to(&self) -> &Holder {
+        &self.to
+    }
+
+    #[must_use]
+    pub const fn what(&self) -> &What {
+        &self.what
+    }
+
+    #[must_use]
+    pub const fn at(&self) -> &Where {
+        &self.at
+    }
+
+    /// Only what the actor holds itself.
+    #[must_use]
+    pub const fn own_only(&self) -> bool {
+        self.own_only
+    }
+
+    #[must_use]
+    pub const fn answer(&self) -> Answer {
+        self.answer
+    }
+
+    /// The actions this grant covered when it was set, each with its fingerprint at that time. To be stored with the rest.
+    #[must_use]
+    pub const fn seen(&self) -> &HashMap<String, String> {
+        &self.seen
+    }
+
     fn belongs_to(&self, actor: &Actor) -> bool {
         match &self.to {
             Holder::Role(r) => actor.roles.contains(r),
@@ -452,8 +508,11 @@ impl Grant {
     fn applies_to(&self, actor: &Actor, d: &Declared, p: &Place) -> bool {
         let holds_back = self.answer != Answer::Do;
         let covered = self.what.covers(d) || (holds_back && self.used_to_cover(d));
-        let there = self.at.locates(p, actor).unwrap_or(holds_back);
-        let held = self.is_its_own(actor, p).unwrap_or(holds_back || !self.has_seen(d));
+        // Leaving out the place or the holder never opens more than giving it: a `do` whose note is out of date makes the agent ask again, it does
+        // not vanish behind a wider grant already seen.
+        let unsure = holds_back || !self.has_seen(d);
+        let there = self.at.locates(p, actor).unwrap_or(unsure);
+        let held = self.is_its_own(actor, p).unwrap_or(unsure);
         held && there && covered && self.belongs_to(actor)
     }
 

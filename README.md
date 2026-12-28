@@ -56,9 +56,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let member = Actor::new(Kind::Person, "member", &["household"], home.clone())?;
     let helper = Actor::new(Kind::Agent, "helper", &["household"], home.clone())?;
     let for_member = OnBehalf::people(vec![member.clone()]).ok_or("not a person")?;
-    // One grant, for both hands. `seen` stays empty: nobody has reviewed this action for agents yet.
+    // One grant, for both hands. It notes the actions it covers today: a new or changed one will ask first.
     let (to, what) = (Holder::Role("household".into()), What::parse("item.*").ok_or("bad grant")?);
-    let grants = [Grant { to, what, at: Where::OwnProject, own_only: false, answer: Answer::Do, seen: [].into() }];
+    let grants = [Grant::new(&registry, to, what, Where::OwnProject, Answer::Do)];
     let ask = |who, behalf| decide(who, behalf, add, &home, &grants, &Circumstances::default());
 
     let mut list = Vec::new();
@@ -75,11 +75,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 It prints:
 
 ```text
-list: ["apples"], agent for the member: Ask
+list: ["apples"], agent for the member: Do
 agent for someone unknown: No(UnknownBehalf)
 ```
 
-The agent gets `Ask` because nobody has recorded in `seen` that this version of the action was reviewed.
+Setting the grant notes the actions it covers today, as they are. The day "add" changes, or another `item.*` action appears, the agent gets `Ask`
+until someone sets the grant again. Store the note with the grant, and read it back with `Grant::from_stored`.
+
+Two names can read the same on a screen: letters from two alphabets look alike, and an accent can be written in two ways. Show the kind and the
+project next to the name.
 
 ## What does not exist yet
 
