@@ -27,7 +27,7 @@ Start with [`household.rs`](crates/isonomy/examples/household.rs), then [How it 
 
 ## Good places to start
 
-- **A person who gets `no` everywhere.** `OnBehalf::Itself` means "a routine working alone", so a person passed that way is refused by a grant on
+- **A person who gets `no` everywhere.** `OnBehalf::Itself` means "a routine working alone", so a person passed that way gets nothing from a grant on
   `*`. It is easy to fall into. Make it clear, or impossible.
 - **A sentence for each `no`.** `Reason` has a code. A screen needs words, in more than one language.
 - **How fast is it?** Nobody has measured `decide` with 10, 1,000 and 100,000 grants.

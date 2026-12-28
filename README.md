@@ -76,6 +76,8 @@ The whole table behind it is two lines, written for a role that Alma and her age
 let grants = [grant("*")?, grant("grant.change")?]; // household, in its own project: do
 ```
 
+The second line is there because `*` does not include changing grants: that has to be named.
+
 Nobody wrote a rule for the web page, for the stranger, or to keep the agent away from the table itself. Those come with the library.
 See [`household.rs`](crates/isonomy/examples/household.rs).
 
@@ -85,8 +87,8 @@ See [`household.rs`](crates/isonomy/examples/household.rs).
 |---|---|
 | **Three answers** | `do`, `ask` or `no`. Nothing written means `no`, and a `no` always wins. |
 | **Never more than the person** | An agent acting for someone is judged, then that person is, and the strictest answer wins. If nobody knows for whom it acts: `no`. |
-| **Careful after reading the outside world** | Once text from a web page or an e-mail is in the conversation, sending, paying, erasing, sharing and using a key come back as `ask`. The same when your program does not know. |
-| **An old yes does not cover a new action** | A grant notes the actions as they were when it was set. Change an action's input or effect, or add a new one, and the agent asks again. |
+| **Careful after reading the outside world** | Once text from a web page or an e-mail is in the conversation, an agent gets `ask` for every action you declared as sending, paying, erasing, sharing or using a key. The same when your program does not know. A person can switch each of these cautions off. |
+| **An old yes does not cover a new action** | A grant notes the actions as they were when it was set. Change an action's input or effect, or add a new one, and the agent asks again, unless a person switched that caution off. |
 | **Some things stay with people** | Answering someone else's request, or changing a grant: an agent is refused, even if a grant names it. |
 | **One menu for both** | `registry.allowed(..)` lists what an actor may do, refusals included. Draw your buttons from it, and give the same list to the agent. |
 | **Actions that describe themselves** | Input and output schemas come from your Rust types. An action that changes something must say how to undo it, or why it cannot be undone. |
@@ -97,7 +99,7 @@ It is small enough to read in one sitting: about 1,100 lines, no `unsafe`, no ne
 ## Use it
 
 ```sh
-cargo add isonomy
+cargo add isonomy schemars
 ```
 
 An action is declared once, next to the code that does it:
@@ -118,6 +120,7 @@ static PAY: Action = Action {
 Then the button and the agent's tool go through the same call:
 
 ```rust
+let pay = registry.find("bill.pay").ok_or("unknown action")?;
 match decide(&actor, &on_behalf, pay, &place, &grants, &circumstances) {
     Decision::Do => pay_the_bill(input),
     Decision::Ask => ask_someone_who_may(input),
@@ -126,7 +129,7 @@ match decide(&actor, &on_behalf, pay, &place, &grants, &circumstances) {
 ```
 
 Your program builds the actor and says for whom it acts. Never let the model fill those in. A person clicking a button acts for themselves:
-`OnBehalf::people(vec![actor.clone()])`.
+`OnBehalf::people(vec![actor.clone()])`, which gives nothing back if the list is empty or holds something other than a person.
 
 [`shopping_list.rs`](crates/isonomy/examples/shopping_list.rs) is a complete program with one action.
 

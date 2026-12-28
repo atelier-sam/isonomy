@@ -10,7 +10,7 @@ in its arguments.
 | `d` | The action, as the registry declared it | The registry |
 | `p` | Where the thing is, and who holds it | Your program |
 | `grants` | The lines of the table | Your storage |
-| `c` | Is outside text in the conversation? Which cautions did a person switch off? | Your program |
+| `c` | Is outside text in the conversation? Which cautions did a person switch off? Which creations did a person just refuse? | Your program |
 
 ## The path
 
@@ -32,9 +32,16 @@ The actor and each person are judged the same way, on the same table:
 2. One of them says `no`? Then it is `no` (`closed`). A more precise `do` does not get around it.
 3. Nothing opens the action? Then it is `no` (`nothing_written`).
 4. A more precise grant sets a wider one aside. Among those left, the strictest answer wins.
-5. If that is `do` and the actor is not a person, look at the cautions below. One of them holds: `ask`.
+5. If that is `do` and the one being judged is not a person, look at the cautions below. One of them holds: `ask`.
+
+Some grants are too wide to open some doors, though they can still close them:
+
+- Answering someone else's request, or changing a grant, opens only with a grant that names that action. `*` does not, even for a person.
+- An actor working alone, on a routine or a mandate, gets nothing from `*` or `@read`. It needs grants that say what they are for.
 
 If a person it acts for gets `no`, the answer is `no` (`not_theirs`): nobody obtains through an agent what they could not do themselves.
+
+A creation a person has just refused to an agent comes back as `ask` at best, under any of its names, so that the person sees it again.
 
 ## The cautions
 
