@@ -1,0 +1,16 @@
+# Checked with `cargo deny check`: security advisories, licenses, and where the dependencies come from.
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+# BSD-3-Clause comes from the cryptography library behind the fingerprint: permissive, its notice travels with its source.
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
